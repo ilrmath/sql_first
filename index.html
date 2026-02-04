@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SQL 学習ウィザード（左スクロール / 右固定エディタ55%）</title>
+<style>
+  :root{
+    --bg:#f0f2f5;
+    --card:#ffffff;
+    --ink:#1f2937;
+    --muted:#6b7280;
+    --stroke:#e5e7eb;
+    --accent:#3498db;
+    --good:#16a34a;
+    --bad:#e06c75;
+    --shadow:0 10px 30px rgba(16,24,40,.10);
+    --shadow2:0 18px 55px rgba(16,24,40,.18);
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family: system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    overflow:hidden; /* ページ全体はスクロールさせない（左だけスクロール） */
+  }
+
+  /* ===== レイアウト ===== */
+  .leftPane{
+    position: relative;
+    width: 45vw;
+    height: 100vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 14px 16px 18px;
+  }
+
+  /* 右固定エディタ：幅55% 高さ62.4vh */
+  .editorDock{
+    position: fixed;
+    right: 0;
+    top: 0;
+    width: 55vw;
+    height: 62.4vh;
+    z-index: 2147483000;
+    border-left: 1px solid rgba(0,0,0,.10);
+    background: transparent;
+    padding: 12px 12px 0 12px;
+    pointer-events: none; /* 外側はクリック無効（中のカードだけ有効） */
+  }
+  .editorCard{
+    pointer-events: auto;
+    height: 100%;
+    background: var(--card);
+    border:1px solid rgba(0,0,0,.12);
+    border-radius: 14px;
+    box-shadow: var(--shadow2);
+    overflow: hidden;
+    display:flex;
+    flex-direction:column;
+  }
+
+  /* 共通カード */
+  .card{
+    background:var(--card);
+    border:1px solid var(--stroke);
+    border-radius:14px;
+    box-shadow:var(--shadow);
+    overflow:hidden;
+  }
+  .card-h{
+    padding:12px 12px 10px;
+    border-bottom:1px solid var(--stroke);
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+  }
+  .title{ font-weight:900; font-size:13px; }
+  .pill{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    padding:6px 10px;
+    border-radius:999px;
+    border:1px solid var(--stroke);
+    background:#fff;
+    font-size:12px;
+    font-weight:900;
+    color:var(--muted);
+    white-space:nowrap;
+  }
+  .dot{ width:8px; height:8px; border-radius:999px; background:var(--muted); }
+  .dot.good{ background:var(--good); }
+  .dot.bad{ background:var(--bad); }
+
+  header{ margin:0 0 10px; }
+  header h1{ margin:0 0 6px; font-size:18px; }
+  header p{ margin:0; color:var(--muted); font-size:13px; line-height:1.5; }
+
+  /* ステップ */
+  .body{ padding:12px; }
+  .step{
+    border:1px solid var(--stroke);
+    border-radius:14px;
+    padding:12px;
+    margin-bottom:12px;
+    background:#fff;
+  }
+  .step.disabled{
+    opacity:.55;
+    filter: grayscale(.15);
+    pointer-events:none;
+  }
+  .step h2{
+    margin:0 0 8px;
+    font-size:14px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+  }
+  .badge{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    padding:5px 10px;
+    border-radius:999px;
+    font-size:12px;
+    font-weight:900;
+    border:1px solid var(--stroke);
+    color:var(--muted);
+    background:#fff;
+    white-space:nowrap;
+  }
+  .badge.ok{ color:var(--good); border-color: rgba(22,163,74,.25); background: rgba(22,163,74,.06); }
+  .badge.ng{ color:var(--bad); border-color: rgba(224,108,117,.25); background: rgba(224,108,117,.06); }
+
+  .row{
+    display:flex;
+    flex-wrap:wrap;
+    gap:10px;
+    align-items:center;
+    margin-bottom:10px;
+  }
+  input, select, button, textarea{
+    padding:8px 10px;
+    font-size:14px;
+    border:1px solid var(--stroke);
+    border-radius:10px;
+    background:#fff;
+  }
+  button{
+    cursor:pointer;
+    font-weight:900;
+    border-color: rgba(52,152,219,.25);
+    background: rgba(52,152,219,.08);
+  }
+  button.secondary{
+    border-color: var(--stroke);
+    background:#fff;
+    color:var(--muted);
+  }
+  button:active{ transform: translateY(1px); }
+
+  .msg{
+    margin-top:6px;
+    font-size:12px;
+    line-height:1.5;
+    color:var(--muted);
+    white-space: pre-wrap;
+  }
+  .msg.err{ color: var(--bad); }
+  .msg.ok{ color: var(--good); }
+
+  /* ====== 列定義（CREATE）: 1行=列名+型 のペアで改行 ====== */
+  #cols{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+  }
+  .colRow{
+    display:grid;
+    grid-template-columns: 1fr 140px;
+    gap:10px;
+    align-items:center;
+  }
+  .colRow input, .colRow select{ width:100%; }
+
+  /* エディタUI */
+  .toolbar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    padding:10px 12px;
+    border-bottom:1px solid var(--stroke);
+    background:#fff;
+    flex: 0 0 auto;
+  }
+  .toolbar .left{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    flex-wrap:wrap;
+  }
+  .toggle{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-size:12px;
+    font-weight:900;
+    color:var(--muted);
+  }
+  .toggle input{ transform: translateY(1px); }
+  .hint{ font-size:12px; color:var(--muted); }
+
+  #sqlEditor{
+    flex: 1 1 auto;
+    width:100%;
+    border:none;
+    outline:none;
+    border-radius:0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    background:#0b1220;
+    color:#b8ffb8;
+    line-height:1.55;
+    padding:14px;
+    overflow:auto;
+    resize:none;
+  }
+
+  /* 結果フローティング（ドラッグ可） */
+  #resultFloat{
+    position:fixed;
+    width: 520px;
+    max-width: calc(100vw - 16px);
+    max-height: 70vh;
+    z-index:2147483647;
+    border-radius: 14px;
+    overflow:hidden;
+    border:1px solid rgba(0,0,0,.12);
+    box-shadow: var(--shadow2);
+    background:#fff;
+    user-select:none;
+    -webkit-user-select:none;
+    touch-action:none;
+    display:none;
+  }
+  #rfHeader{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    padding:10px 12px;
+    background: linear-gradient(180deg, #f3f6ff, #ffffff);
+    border-bottom: 1px solid rgba(0,0,0,.08);
+    font-weight: 900;
+    cursor: grab;
+  }
+  #rfHeader:active{ cursor: grabbing; }
+  #rfBody{
+    padding:10px 12px 12px;
+    overflow:auto;
+    max-height: calc(70vh - 46px);
+  }
+  .rfBtns{ display:flex; gap:8px; align-items:center; }
+  .chip{
+    border:1px solid rgba(52,152,219,.25);
+    background: rgba(52,152,219,.08);
+    color:#1f2937;
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-weight: 900;
+    cursor:pointer;
+  }
+  .chip.secondary{
+    border-color: var(--stroke);
+    background:#fff;
+    color:var(--muted);
+  }
+
+  /* 表 */
+  table{
+    width:100%;
+    border-collapse:collapse;
+    margin-top:8px;
+    font-size:13px;
+  }
+  table, th, td{ border:1px solid #ddd; }
+  th, td{ padding:8px; text-align:left; }
+  th{ background: var(--accent); color:#fff; }
+
+  .errBox{
+    border:1px solid rgba(224,108,117,.35);
+    background: rgba(224,108,117,.08);
+    color:#7a1b21;
+    border-radius:12px;
+    padding:10px;
+    white-space:pre-wrap;
+    font-size:13px;
+  }
+
+  /* 画面が狭いとき */
+  @media (max-width: 980px){
+    body{ overflow:auto; }
+    .leftPane{ width:100%; height:auto; overflow:visible; }
+    .editorDock{ position: relative; width:100%; height: 62vh; padding: 12px 16px; pointer-events:auto; }
+  }
+</style>
+</head>
+
+<body>
+
+<div class="leftPane">
+  <header>
+    <h1>SQL 学習ウィザード（左だけスクロール）</h1>
+    <p>右のエディタは固定（幅55%・高さ62.4%・上固定）。左の内容だけ上下スライダーで動かせます。</p>
+  </header>
+
+  <section class="card">
+    <div class="card-h">
+      <div class="title">段階入力（ウィザード）</div>
+      <div class="pill"><span class="dot bad" id="wizDot"></span><span id="wizText">Step 1 から</span></div>
+    </div>
+    <div class="body">
+
+      <div class="step" id="s1">
+        <h2><span>① テーブル名</span><span class="badge ng" id="b1">未達</span></h2>
+        <div class="row">
+          <input id="tname" type="text" placeholder="例：生徒 / list / 商品" />
+          <button id="btnS1" type="button">確定</button>
+          <button id="btnReset" type="button" class="secondary">全部リセット</button>
+        </div>
+        <div class="msg" id="m1">テーブル名を入力して確定。空白は不可。</div>
+      </div>
+
+      <div class="step disabled" id="s2">
+        <h2><span>② 列定義（CREATE）</span><span class="badge ng" id="b2">未達</span></h2>
+
+        <!-- ★ 表示ラベルを「例 ○○」にしたいので、placeholder を "例：○○" に固定 ★ -->
+        <div id="cols">
+          <div class="colRow">
+            <input class="colName" type="text" placeholder="例：出席番号" value="" />
+            <select class="colType">
+              <option value="VARCHAR(100)">文字列</option>
+              <option value="INT">整数</option>
+            </select>
+          </div>
+          <div class="colRow">
+            <input class="colName" type="text" placeholder="例：氏名" value="" />
+            <select class="colType">
+              <option value="VARCHAR(100)">文字列</option>
+              <option value="INT">整数</option>
+            </select>
+          </div>
+          <div class="colRow">
+            <input class="colName" type="text" placeholder="例：部活動" value="" />
+            <select class="colType">
+              <option value="VARCHAR(100)">文字列</option>
+              <option value="INT">整数</option>
+            </select>
+          </div>
+          <div class="colRow">
+            <input class="colName" type="text" placeholder="例：身長" value="" />
+            <select class="colType">
+              <option value="INT">整数</option>
+              <option value="VARCHAR(100)">文字列</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:10px;">
+          <button id="btnS2" type="button">CREATEを確定</button>
+        </div>
+        <div class="msg" id="m2">列は2つ以上・重複なしで合格。合格するとINSERTが解放。</div>
+      </div>
+
+      <div class="step disabled" id="s3">
+        <h2><span>③ レコード追加（INSERT）</span><span class="badge ng" id="b3">未達</span></h2>
+        <div class="row" id="recInputs"></div>
+        <div class="row">
+          <button id="btnAdd" type="button">レコード追加</button>
+          <button id="btnClear" type="button" class="secondary">レコード全削除</button>
+        </div>
+        <div class="msg" id="m3">追加するたびに「前の最後は , に」「新しい最後だけ ;」になります。</div>
+      </div>
+
+      <div class="step disabled" id="s4">
+        <h2><span>④ SELECT（表示）</span><span class="badge ng" id="b4">未達</span></h2>
+        <div class="row">
+          <label style="font-size:12px;font-weight:900;color:var(--muted);">
+            <input type="radio" name="mode" value="all" checked /> 全列（*）
+          </label>
+          <label style="font-size:12px;font-weight:900;color:var(--muted);">
+            <input type="radio" name="mode" value="pick" /> 列を選ぶ（射影）
+          </label>
+        </div>
+        <div class="row" id="pickRow" style="display:none;">
+          <select id="picker"></select>
+          <button id="btnPick" type="button">列を追加</button>
+          <button id="btnPickClear" type="button" class="secondary">選択列クリア</button>
+        </div>
+        <div class="msg" id="picked">選択列：なし</div>
+        <div class="row">
+          <button id="btnS4" type="button">SELECTを確定</button>
+        </div>
+        <div class="msg" id="m4">確定するとエディタにSELECTが追加され、結果フローティングに表示されます。</div>
+      </div>
+
+      <div class="step" style="border-style:dashed;">
+        <h2 style="margin-bottom:6px;"><span>メモ</span><span class="badge" style="color:var(--muted);">教材用</span></h2>
+        <div class="msg">
+・右のエディタは固定なので、左をスクロールしながら常にSQLを確認できます。
+・エディタを手で編集すると「自動反映」がOFFになり、手書きSQLとして実験できます。
+        </div>
+      </div>
+
+      <div style="height: 24vh;"></div>
+    </div>
+  </section>
+</div>
+
+<div class="editorDock">
+  <div class="editorCard" id="editorCard" aria-label="SQL editor fixed">
+    <div class="toolbar">
+      <div class="left">
+        <div class="title">SQLエディタ（右固定 55% / 高さ62.4%）</div>
+        <label class="toggle">
+          <input type="checkbox" id="autoSync" checked />
+          左の操作で自動反映
+        </label>
+      </div>
+      <div class="hint" id="editHint">右で編集OK（編集内容で結果も変化）</div>
+    </div>
+    <textarea id="sqlEditor" spellcheck="false"></textarea>
+  </div>
+</div>
+
+<div id="resultFloat" role="dialog" aria-label="SQL result">
+  <div id="rfHeader">
+    <span>実行結果（ドラッグで移動）</span>
+    <div class="rfBtns">
+      <button class="chip secondary" id="rfHide" type="button">隠す</button>
+      <button class="chip" id="rfRun" type="button">再実行</button>
+    </div>
+  </div>
+  <div id="rfBody"></div>
+</div>
+
+<script>
+/* ========== 小物 ========== */
+const $ = (q)=>document.querySelector(q);
+const $$ = (q)=>document.querySelectorAll(q);
+const esc = (s)=>String(s).replace(/[&<>"']/g, (m)=>({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+const uniq = (a)=>[...new Set(a)];
+function setBadge(el, ok){ el.textContent = ok ? "合格" : "未達"; el.className = "badge " + (ok ? "ok" : "ng"); }
+function enable(stepEl, on){ stepEl.classList.toggle("disabled", !on); }
+function hasSpace(s){ return /\s/.test(s); }
+
+/* ========== 状態（左ウィザードの真実） ========== */
+let state = { tableName:"", cols:[], tuples:[], selectedMode:"all", pickedCols:[] };
+
+/* ========== 右エディタ ========== */
+const editor = $("#sqlEditor");
+const autoSync = $("#autoSync");
+
+/* ========== 結果フローティング ========== */
+const rf = $("#resultFloat");
+const rfBody = $("#rfBody");
+
+function placeFloatDefault(){
+  const ed = $("#editorCard").getBoundingClientRect();
+  const w = rf.offsetWidth || 520;
+  const x = Math.min(window.innerWidth - w - 12, Math.max(12, ed.left + 12));
+  const y = Math.min(window.innerHeight - 220, Math.max(12, ed.bottom + 12));
+  rf.style.left = x + "px";
+  rf.style.top  = y + "px";
+  rf.style.right = "auto";
+  rf.style.bottom = "auto";
+}
+
+/* ========== ドラッグ（フローティング） ========== */
+(function(){
+  const header = $("#rfHeader");
+  let drag = {on:false, dx:0, dy:0};
+  const clamp = (v,min,max)=>Math.max(min,Math.min(max,v));
+  function start(cx,cy){
+    const rect = rf.getBoundingClientRect();
+    drag.on = true;
+    drag.dx = cx - rect.left;
+    drag.dy = cy - rect.top;
+  }
+  function move(cx,cy){
+    if(!drag.on) return;
+    const w = rf.offsetWidth;
+    const h = rf.offsetHeight;
+    const left = clamp(cx - drag.dx, 8, window.innerWidth - w - 8);
+    const top  = clamp(cy - drag.dy, 8, window.innerHeight - h - 8);
+    rf.style.left = left + "px";
+    rf.style.top  = top + "px";
+    rf.style.right = "auto";
+    rf.style.bottom = "auto";
+  }
+  function end(){ drag.on = false; }
+  header.addEventListener("pointerdown", (e)=>{
+    e.preventDefault();
+    header.setPointerCapture(e.pointerId);
+    start(e.clientX, e.clientY);
+  });
+  header.addEventListener("pointermove", (e)=>move(e.clientX, e.clientY));
+  header.addEventListener("pointerup", end);
+  header.addEventListener("pointercancel", end);
+})();
+
+/* ========== 左→右のコード生成 ========== */
+function buildCreateSQL(){
+  const t = state.tableName;
+  const cols = state.cols;
+  if(!t || !cols.length) return "";
+  const body = cols.map(c=>`  ${c.name} ${c.type}`).join(",\n");
+  return `-- 1) 表を定義\nCREATE TABLE ${t} (\n${body}\n);\n`;
+}
+function buildInsertSQL(){
+  const t = state.tableName;
+  const cols = state.cols;
+  if(!t || !cols.length) return "";
+  const body = state.tuples.map((tp, i)=>{
+    const last = i === state.tuples.length - 1;
+    return `  ${tp}${last ? ";" : ","}`;
+  }).join("\n");
+  const colsPart = cols.map(c=>c.name).join(", ");
+  const header = `-- 2) データを追加（最後だけ ;）\nINSERT INTO ${t} (${colsPart}) VALUES\n`;
+  return header + (body ? body + "\n" : "  ( ... );\n");
+}
+function buildSelectSQL(){
+  const t = state.tableName;
+  const cols = state.cols;
+  if(!t || !cols.length) return "";
+  let sel = "*";
+  if(state.selectedMode === "pick"){
+    const picked = uniq(state.pickedCols).filter(Boolean);
+    if(picked.length) sel = picked.join(", ");
+  }
+  return `-- 3) 表を表示（SELECT）\nSELECT ${sel} FROM ${t};\n`;
+}
+function rebuildEditorFromWizard(){
+  const script = buildCreateSQL() + "\n" + buildInsertSQL() + "\n" + buildSelectSQL();
+  editor.value = script.trim() + "\n";
+}
+
+/* ========== 簡易SQL実行（エディタ内容→結果） ========== */
+function stripLineComments(sql){
+  let out = "", inStr=false;
+  for(let i=0;i<sql.length;i++){
+    const ch = sql[i], next=sql[i+1];
+    if(ch === "'"){ out+=ch; inStr=!inStr; continue; }
+    if(!inStr && ch==="-" && next==="-"){
+      while(i<sql.length && sql[i] !== "\n") i++;
+      out+="\n"; continue;
+    }
+    out+=ch;
+  }
+  return out;
+}
+function splitStatements(sql){
+  const parts=[]; let cur="", inStr=false;
+  for(let i=0;i<sql.length;i++){
+    const ch=sql[i];
+    if(ch=="'"){ inStr=!inStr; cur+=ch; continue; }
+    if(!inStr && ch==";"){ const s=cur.trim(); if(s) parts.push(s); cur=""; continue; }
+    cur+=ch;
+  }
+  const last=cur.trim(); if(last) parts.push(last);
+  return parts;
+}
+function splitCSV(s){
+  const out=[]; let cur="", inStr=false;
+  for(let i=0;i<s.length;i++){
+    const ch=s[i];
+    if(ch=="'"){ inStr=!inStr; cur+=ch; continue; }
+    if(!inStr && ch==","){ out.push(cur.trim()); cur=""; continue; }
+    cur+=ch;
+  }
+  if(cur.trim()) out.push(cur.trim());
+  return out;
+}
+function parseToken(tok){
+  const t=tok.trim();
+  if(/^'.*'$/.test(t)) return t.slice(1,-1).replace(/''/g,"'");
+  if(/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+  return t;
+}
+function extractTuples(valuesPart){
+  const groups=[]; let i=0, inStr=false;
+  while(i<valuesPart.length){
+    const ch=valuesPart[i];
+    if(ch=="'"){ inStr=!inStr; i++; continue; }
+    if(!inStr && ch=="("){
+      let depth=1, j=i+1, inStr2=false;
+      while(j<valuesPart.length && depth>0){
+        const cj=valuesPart[j];
+        if(cj=="'"){ inStr2=!inStr2; j++; continue; }
+        if(!inStr2 && cj=="(") depth++;
+        if(!inStr2 && cj==")") depth--;
+        j++;
+      }
+      groups.push(valuesPart.slice(i+1, j-1));
+      i=j; continue;
+    }
+    i++;
+  }
+  return groups;
+}
+function renderTable(headers, rows){
+  let html = `<table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>`;
+  if(!rows.length){
+    html += `<tr><td colspan="${headers.length}" style="text-align:center;color:#999;">(データなし)</td></tr>`;
+  }else{
+    rows.forEach(r=>{ html += `<tr>${r.map(v=>`<td>${esc(v ?? "")}</td>`).join("")}</tr>`; });
+  }
+  html += `</tbody></table>`;
+  return html;
+}
+
+function runSQLFromEditor(){
+  const raw = editor.value;
+  const sql = stripLineComments(raw);
+  const stmts = splitStatements(sql);
+
+  const db = {};
+  let lastSelect = null;
+
+  try{
+    stmts.forEach(s0=>{
+      const s = s0.replace(/\s+/g," ").trim();
+
+      if(/^create\s+table/i.test(s)){
+        const m = s.match(/^create\s+table\s+([^\s(]+)\s*\(([\s\S]+)\)$/i);
+        if(!m) throw new Error("CREATE の書式を確認（括弧内の列定義が必要）");
+        const tname = m[1].trim();
+        const colsPart = m[2].trim();
+        const cols = splitCSV(colsPart).map(x=>x.trim().split(/\s+/)[0]).filter(Boolean);
+        db[tname] = { headers: cols, rows: [] };
+        return;
+      }
+
+      if(/^insert\s+into/i.test(s)){
+        const m = s.match(/^insert\s+into\s+([^\s(]+)\s*\(([\s\S]*?)\)\s*values\s*([\s\S]+)$/i);
+        if(!m) throw new Error("INSERT の書式を確認（列リスト + VALUES が必要）");
+        const tname = m[1].trim();
+        const colList = splitCSV(m[2]).map(x=>x.trim()).filter(Boolean);
+        const valuesPart = m[3].trim();
+        if(!db[tname]) db[tname] = { headers: colList, rows: [] };
+        const tuples = extractTuples(valuesPart);
+        if(!tuples.length) throw new Error("INSERT の values に ( ... ) が見つからない");
+        tuples.forEach(inner=>{
+          const tokens = splitCSV(inner).map(parseToken);
+          const row = colList.map((_,i)=> tokens[i] ?? "");
+          db[tname].rows.push(row);
+        });
+        return;
+      }
+
+      if(/^select\s+/i.test(s)){
+        const m = s.match(/^select\s+([\s\S]+?)\s+from\s+([^\s]+)$/i);
+        if(!m) throw new Error("SELECT の書式を確認（select ... from ...）");
+        const selPart = m[1].trim();
+        const tname = m[2].trim();
+        const t = db[tname];
+        if(!t) throw new Error(`FROM の表が存在しません: ${tname}`);
+        let headers = [...t.headers];
+        let rows = t.rows.map(r=>[...r]);
+
+        if(selPart !== "*"){
+          const want = splitCSV(selPart).map(x=>x.trim()).filter(Boolean);
+          const idxs = want.map(c=>headers.indexOf(c));
+          headers = want;
+          rows = rows.map(r => idxs.map(i => i === -1 ? "" : r[i]));
+        }
+        lastSelect = { headers, rows, tname };
+        return;
+      }
+    });
+
+    const keys = Object.keys(db);
+    let out = "";
+    if(!keys.length){
+      out = `<div class="errBox">まだ CREATE がありません。\n左のStepを進めるか、エディタに CREATE TABLE を書いてください。</div>`;
+    }else if(lastSelect){
+      out = `<h3 style="margin:0 0 6px;font-size:13px;">SELECT結果（${esc(lastSelect.tname)}）</h3>` + renderTable(lastSelect.headers, lastSelect.rows);
+    }else{
+      const tname = keys[0];
+      out = `<h3 style="margin:0 0 6px;font-size:13px;">現在の表（${esc(tname)}）</h3>` + renderTable(db[tname].headers, db[tname].rows) +
+            `<div class="hint" style="margin-top:8px;">※まだ SELECT がありません。</div>`;
+    }
+
+    rfBody.innerHTML = out;
+    rf.style.display = "block";
+    if(!rf.style.left && !rf.style.top) placeFloatDefault();
+
+  }catch(e){
+    rfBody.innerHTML = `<div class="errBox">エラー: ${esc(e.message)}\n\n（ヒント）\n- 文末は ;\n- CREATE は (列名 型, ...) 付き\n- INSERT は 列リスト + VALUES (..), (..);\n- SELECT は SELECT ... FROM 表名;</div>`;
+    rf.style.display = "block";
+    if(!rf.style.left && !rf.style.top) placeFloatDefault();
+  }
+}
+
+/* デバウンス */
+let runTimer=null;
+function scheduleRun(){
+  clearTimeout(runTimer);
+  runTimer=setTimeout(runSQLFromEditor, 80);
+}
+
+/* 進捗表示 */
+const wizDot = $("#wizDot");
+const wizText = $("#wizText");
+function updateWizProgress(){
+  const s1ok = !!state.tableName;
+  const s2ok = state.cols.length >= 2;
+  const s3ok = state.tuples.length >= 1;
+  let cur=1;
+  if(s1ok && !s2ok) cur=2;
+  else if(s1ok && s2ok && !s3ok) cur=3;
+  else if(s1ok && s2ok && s3ok) cur=4;
+
+  wizDot.className = "dot " + (cur===4 ? "good" : "bad");
+  wizText.textContent = (cur===4) ? "Step4へ（SELECT）" : `Step${cur}を進行中`;
+}
+
+/* Step1 */
+$("#btnS1").addEventListener("click", ()=>{
+  const name = $("#tname").value.trim();
+  if(!name){
+    setBadge($("#b1"), false);
+    $("#m1").className="msg err"; $("#m1").textContent="テーブル名が空です。";
+    return;
+  }
+  if(hasSpace(name)){
+    setBadge($("#b1"), false);
+    $("#m1").className="msg err"; $("#m1").textContent="テーブル名に空白は使えません。";
+    return;
+  }
+  state.tableName = name;
+  setBadge($("#b1"), true);
+  $("#m1").className="msg ok"; $("#m1").textContent=`合格：テーブル名「${name}」`;
+  enable($("#s2"), true);
+  updateWizProgress();
+
+  if(autoSync.checked){ rebuildEditorFromWizard(); scheduleRun(); }
+});
+
+/* Step2 */
+function readCols(){
+  const types = [...$$(".colType")].map(s=>s.value);
+  const cols = [];
+  [...$$(".colName")].forEach((input, idx)=>{
+    const n = input.value.trim();
+    if(!n) return;
+    cols.push({ name:n, type: types[idx] || "VARCHAR(100)" });
+  });
+  return cols;
+}
+$("#btnS2").addEventListener("click", ()=>{
+  if(!state.tableName){
+    $("#m2").className="msg err"; $("#m2").textContent="先にStep1を合格してください。";
+    return;
+  }
+  const cols = readCols();
+  if(cols.length < 2){
+    setBadge($("#b2"), false);
+    $("#m2").className="msg err"; $("#m2").textContent="列は2つ以上必要です。";
+    return;
+  }
+  if(cols.some(c=>hasSpace(c.name))){
+    setBadge($("#b2"), false);
+    $("#m2").className="msg err"; $("#m2").textContent="列名に空白は使えません。";
+    return;
+  }
+  const names = cols.map(c=>c.name);
+  if(uniq(names).length !== names.length){
+    setBadge($("#b2"), false);
+    $("#m2").className="msg err"; $("#m2").textContent="列名が重複しています（同名不可）。";
+    return;
+  }
+
+  state.cols = cols;
+  setBadge($("#b2"), true);
+  $("#m2").className="msg ok"; $("#m2").textContent=`合格：列 ${cols.length} 個（${names.join(", ")}）`;
+
+  const rec = $("#recInputs");
+  rec.innerHTML="";
+  cols.forEach(c=>{
+    const inp=document.createElement("input");
+    inp.placeholder=c.name;
+    inp.dataset.col=c.name;
+    inp.dataset.type=c.type;
+    inp.type=c.type==="INT" ? "number":"text";
+    rec.appendChild(inp);
+  });
+  enable($("#s3"), true);
+
+  const picker=$("#picker");
+  picker.innerHTML="";
+  cols.forEach(c=>{
+    const o=document.createElement("option");
+    o.value=c.name;
+    o.textContent=c.name;
+    picker.appendChild(o);
+  });
+
+  updateWizProgress();
+  if(autoSync.checked){ rebuildEditorFromWizard(); scheduleRun(); }
+});
+
+/* Step3 */
+function buildTupleFromInputs(){
+  const inputs=[...$("#recInputs").querySelectorAll("input")];
+  const vals=[];
+  for(const input of inputs){
+    const raw=(input.value||"").trim();
+    const type=input.dataset.type || "VARCHAR(100)";
+    if(!raw) return {ok:false, reason:`未入力：${input.dataset.col}`};
+    if(type==="INT"){
+      if(!/^-?\d+$/.test(raw)) return {ok:false, reason:`「${input.dataset.col}」は整数(INT)です。数値のみ。`};
+      vals.push(raw);
+    }else{
+      vals.push(`'${raw.replace(/'/g,"''")}'`);
+    }
+  }
+  return {ok:true, tuple:`(${vals.join(", ")})`};
+}
+$("#btnAdd").addEventListener("click", ()=>{
+  const v=buildTupleFromInputs();
+  if(!v.ok){
+    setBadge($("#b3"), false);
+    $("#m3").className="msg err"; $("#m3").textContent=v.reason;
+    return;
+  }
+  state.tuples.push(v.tuple);
+  [...$("#recInputs").querySelectorAll("input")].forEach(i=>i.value="");
+
+  setBadge($("#b3"), true);
+  $("#m3").className="msg ok"; $("#m3").textContent=`合格：レコード ${state.tuples.length} 件（最後だけ ; ）`;
+
+  enable($("#s4"), true);
+  updateWizProgress();
+  if(autoSync.checked){ rebuildEditorFromWizard(); scheduleRun(); }
+});
+$("#btnClear").addEventListener("click", ()=>{
+  state.tuples=[];
+  setBadge($("#b3"), false);
+  $("#m3").className="msg"; $("#m3").textContent="レコードを全削除しました。";
+  if(autoSync.checked){ rebuildEditorFromWizard(); scheduleRun(); }
+});
+
+/* Step4 */
+$("input[name='mode'][value='all']").addEventListener("change", ()=>{
+  if($("input[name='mode']:checked").value==="all"){
+    $("#pickRow").style.display="none";
+    state.selectedMode="all";
+    if(autoSync.checked){ rebuildEditorFromWizard(); scheduleRun(); }
+  }
+});
+$("input[name='mode'][value='pick']").addEventListener("change", ()=>{
+  if($("input[name='mode']:checked").value==="pick"){
+    $("#pickRow").style.display="flex";
+    state.selectedMode="pick";
+    if(autoSync.checked){ rebuildEditorFromWizard(); scheduleRun(); }
+  }
+});
+$("#btnPick").addEventListener("click", ()=>{
+  const c=$("#picker").value;
+  if(!c) return;
+  state.pickedCols.push(c);
+  const picked=uniq(state.pickedCols);
+  $("#picked").innerHTML = `選択列：${picked.length ? picked.map(x=>`<span style="background:yellow;font-weight:900;padding:0 4px;border-radius:4px;">${esc(x)}</span>`).join(" , ") : "なし"}`;
+  if(autoSync.checked){ rebuildEditorFromWizard(); scheduleRun(); }
+});
+$("#btnPickClear").addEventListener("click", ()=>{
+  state.pickedCols=[];
+  $("#picked").textContent="選択列：なし";
+  if(autoSync.checked){ rebuildEditorFromWizard(); scheduleRun(); }
+});
+$("#btnS4").addEventListener("click", ()=>{
+  if(state.selectedMode==="pick"){
+    const picked=uniq(state.pickedCols).filter(Boolean);
+    if(!picked.length){
+      setBadge($("#b4"), false);
+      $("#m4").className="msg err";
+      $("#m4").textContent="射影モード：列が未選択です。列を追加するか全列(*)へ。";
+      return;
+    }
+  }
+  setBadge($("#b4"), true);
+  $("#m4").className="msg ok";
+  $("#m4").textContent="合格：SELECT を確定しました。右エディタと結果が更新されます。";
+  if(autoSync.checked){ rebuildEditorFromWizard(); scheduleRun(); }
+});
+
+/* エディタ編集で結果更新（書き始めたら自動反映OFF） */
+editor.addEventListener("input", ()=>{
+  if(autoSync.checked){
+    autoSync.checked = false;
+    $("#editHint").textContent = "手入力中：左の自動反映はOFF（必要ならONに戻してOK）";
+  }
+  scheduleRun();
+});
+
+/* 結果フローティング操作 */
+$("#rfRun").addEventListener("click", runSQLFromEditor);
+$("#rfHide").addEventListener("click", ()=>{ rf.style.display="none"; });
+
+/* リセット（プレースホルダは残る。入力値は空へ） */
+$("#btnReset").addEventListener("click", ()=>{
+  state = { tableName:"", cols:[], tuples:[], selectedMode:"all", pickedCols:[] };
+  $("#tname").value="";
+  [...$$(".colName")].forEach(i=>i.value=""); // 例：〜はplaceholderなので残る
+  setBadge($("#b1"), false);
+  setBadge($("#b2"), false);
+  setBadge($("#b3"), false);
+  setBadge($("#b4"), false);
+  $("#m1").className="msg"; $("#m1").textContent="テーブル名を入力して確定。空白は不可。";
+  $("#m2").className="msg"; $("#m2").textContent="列は2つ以上・重複なしで合格。合格するとINSERTが解放。";
+  $("#m3").className="msg"; $("#m3").textContent="追加するたびに「前の最後は , に」「新しい最後だけ ;」になります。";
+  $("#m4").className="msg"; $("#m4").textContent="確定するとエディタにSELECTが追加され、結果フローティングに表示されます。";
+  $("#recInputs").innerHTML="";
+  $("#pickRow").style.display="none";
+  $("input[name='mode'][value='all']").checked=true;
+  $("#picked").textContent="選択列：なし";
+  $("#editHint").textContent="右で編集OK（編集内容で結果も変化）";
+  autoSync.checked = true;
+  enable($("#s2"), false);
+  enable($("#s3"), false);
+  enable($("#s4"), false);
+  updateWizProgress();
+  editor.value="";
+  rf.style.display="none";
+});
+
+/* 初期 */
+updateWizProgress();
+</script>
+
+</body>
+</html>
